@@ -1,0 +1,32 @@
+# ── Task Pro — Netlify Configuration ──────────────────────────
+#
+# HOW TO DEPLOY:
+#
+# Option A — Full offline (no backend needed, data in browser localStorage)
+#   1. Push this folder to GitHub
+#   2. Connect repo to Netlify → Deploy
+#   Done! The app works fully offline with localStorage.
+#
+# Option B — With persistent backend (data survives browser clears)
+#   1. Deploy server.js on Railway (free): https://railway.app
+#      - Connect GitHub repo → Railway auto-runs "node server.js"
+#      - Copy the URL e.g. https://taskpro.up.railway.app
+#   2. Set RAILWAY_URL below and uncomment the [[redirects]] block
+#   3. Deploy to Netlify
+#
+# ── Proxy to backend (uncomment and fill in your Railway URL) ──
+# [[redirects]]
+#   from   = "/api/*"
+#   to     = "https://YOUR-APP.up.railway.app/api/:splat"
+#   status = 200
+#   force  = true
+
+# ── SPA: all routes → index.html ────────────────────────────
+[[redirects]]
+  from   = "/*"
+  to     = "/index.html"
+  status = 200
+
+# ── Build settings ───────────────────────────────────────────
+[build]
+  publish = "."

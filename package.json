@@ -1,0 +1,83 @@
+{
+  "name": "task-pro",
+  "version": "1.0.0",
+  "description": "Task Pro — full-stack task manager with SQLite, multi-user auth, and Electron",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "electron": "electron .",
+    "electron:dev": "NODE_ENV=development electron .",
+    "build:mac": "electron-builder --mac --x64 --arm64",
+    "build:win": "electron-builder --win",
+    "build:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.taskpro.app",
+    "productName": "Task Pro",
+    "copyright": "Task Pro",
+    "asar": true,
+    "asarUnpack": [
+      "taskpro.db"
+    ],
+    "files": [
+      "electron/**/*",
+      "server.js",
+      "app.js",
+      "index.html",
+      "assets/**/*",
+      "node_modules/**/*",
+      "!node_modules/electron*",
+      "!node_modules/electron-builder*"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.icns",
+      "darkModeSupport": true,
+      "hardenedRuntime": true
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "assets/icon.png"
+    },
+    "dmg": {
+      "title": "Task Pro",
+      "background": "assets/dmg-bg.png",
+      "contents": [
+        {
+          "x": 410,
+          "y": 150,
+          "type": "link",
+          "path": "/Applications"
+        },
+        {
+          "x": 130,
+          "y": 150,
+          "type": "file"
+        }
+      ]
+    }
+  }
+}

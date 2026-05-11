@@ -1,0 +1,1237 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task Pro</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand:   { DEFAULT:'#7c6fff', light:'#9d8fff', dark:'#5a4fcc' },
+            surface: { DEFAULT:'#16161d', 2:'#1e1e2a', 3:'#252533' },
+            border:  '#2a2a3d',
+          },
+          fontFamily: { sans:['-apple-system','BlinkMacSystemFont','Segoe UI','sans-serif'] },
+          boxShadow:  { card:'0 4px 24px rgba(0,0,0,0.45)' },
+          screens:    { xs:'480px' },
+        }
+      }
+    };
+  </script>
+  <style>
+    body { background:#0f0f13; }
+    ::-webkit-scrollbar { width:5px; height:5px; }
+    ::-webkit-scrollbar-track { background:transparent; }
+    ::-webkit-scrollbar-thumb { background:#2a2a3d; border-radius:10px; }
+
+    /* Cards */
+    .task-card  { animation:slideIn .2s ease; }
+    @keyframes slideIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+    .task-card.removing { animation:slideOut .2s ease forwards; }
+    @keyframes slideOut { to{opacity:0;transform:translateX(20px) scale(.97)} }
+
+    /* Modal */
+    .modal-enter { animation:modalUp .22s ease; }
+    @keyframes modalUp { from{opacity:0;transform:translateY(18px)} to{opacity:1;transform:translateY(0)} }
+
+    /* Sidebar drawer */
+    #sidebar { transition:transform .28s cubic-bezier(.4,0,.2,1); }
+
+    input[type="date"]::-webkit-calendar-picker-indicator { filter:invert(0.6); }
+    .priority-bar   { transition:width .7s cubic-bezier(.4,0,.2,1); }
+    .progress-ring  { transition:stroke-dashoffset .7s cubic-bezier(.4,0,.2,1); }
+
+    /* Drag */
+    .task-card.dragging  { opacity:.4; transform:scale(.98); cursor:grabbing; }
+    .kanban-col.drag-over { background:rgba(124,111,255,.08); border-color:rgba(124,111,255,.5); }
+    .drop-indicator { height:3px; background:#7c6fff; border-radius:3px; margin:4px 0; }
+
+    /* Toast */
+    #toast-container { position:fixed; z-index:999; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
+    /* Desktop: bottom-right */
+    @media (min-width:640px) { #toast-container { bottom:24px; right:24px; align-items:flex-end; } }
+    /* Mobile: bottom-center, full width */
+    @media (max-width:639px) { #toast-container { bottom:80px; left:12px; right:12px; } }
+    .toast { display:flex; align-items:center; gap:10px; padding:12px 16px; border-radius:12px; font-size:13px; font-weight:500;
+      background:#1e1e2a; border:1px solid #2a2a3d; color:#e8e8f0; max-width:340px;
+      box-shadow:0 8px 32px rgba(0,0,0,.5); pointer-events:all;
+      animation:toastIn .25s ease; transition:opacity .25s,transform .25s; }
+    @media (max-width:639px){ .toast { max-width:100%; } }
+    .toast.out      { opacity:0; transform:translateX(20px); }
+    @keyframes toastIn { from{opacity:0;transform:translateX(20px)} to{opacity:1;transform:none} }
+
+    /* Modal progress slider — transparent track, custom thumb */
+    .task-prog-slider { appearance:none; -webkit-appearance:none; background:transparent!important; height:28px; cursor:pointer; }
+    .task-prog-slider::-webkit-slider-runnable-track { background:transparent; height:10px; border-radius:9999px; }
+    .task-prog-slider { --thumb-glow: rgba(124,111,255,0.25); }
+    .task-prog-slider::-webkit-slider-thumb {
+      -webkit-appearance:none; width:20px; height:20px; border-radius:50%; margin-top:-5px;
+      background:#fff; border:2px solid rgba(255,255,255,0.2);
+      box-shadow:0 0 0 4px var(--thumb-glow), 0 2px 8px rgba(0,0,0,0.5);
+      transition:box-shadow .2s, transform .15s;
+    }
+    .task-prog-slider:active::-webkit-slider-thumb { transform:scale(1.15); box-shadow:0 0 0 6px var(--thumb-glow), 0 2px 12px rgba(0,0,0,0.6); }
+    .task-prog-slider::-moz-range-track { background:transparent; height:10px; border-radius:9999px; }
+    .task-prog-slider::-moz-range-thumb { width:20px; height:20px; border-radius:50%; border:2px solid rgba(255,255,255,0.2); background:#fff; box-shadow:0 0 0 3px rgba(124,111,255,0.25); cursor:pointer; }
+
+    /* Progress bar shimmer — only on in-progress fills */
+    @keyframes progShimmer {
+      0%   { background-position: 200% center; }
+      100% { background-position: -200% center; }
+    }
+    .prog-active {
+      background-size: 200% auto !important;
+      animation: progShimmer 2.4s linear infinite;
+    }
+    .toast-success  { border-color:rgba(74,222,128,.3); }
+    .toast-error    { border-color:rgba(248,113,113,.3); }
+    .toast-info     { border-color:rgba(124,111,255,.3); }
+
+    /* Confetti */
+    #confetti-canvas { position:fixed; inset:0; pointer-events:none; z-index:998; }
+
+    /* Ripple */
+    .ripple-btn { position:relative; overflow:hidden; }
+    .ripple-btn .ripple { position:absolute; border-radius:50%; transform:scale(0); animation:ripple .5s linear; background:rgba(255,255,255,.18); pointer-events:none; }
+    @keyframes ripple { to{transform:scale(4);opacity:0;} }
+
+    /* Kanban */
+    .kanban-col { min-height:200px; transition:background .15s,border-color .15s; }
+    .kanban-card { animation:slideIn .2s ease; cursor:grab; }
+    .kanban-card:active { cursor:grabbing; }
+
+    /* Kanban horizontal scroll on mobile */
+    #kanban-board { scrollbar-width:thin; }
+
+    /* Kbd */
+    kbd { display:inline-flex; align-items:center; justify-content:center; padding:1px 6px; border-radius:5px;
+      background:#252533; border:1px solid #2a2a3d; font-family:inherit; font-size:11px; color:#6b7280; }
+
+    /* Pulse dot */
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+    .pulse-dot { animation:pulse 2s ease-in-out infinite; }
+
+    /* Mobile FAB */
+    #mobile-fab { box-shadow:0 4px 20px rgba(124,111,255,.5); }
+
+    /* Search expand on mobile */
+    #search-bar { transition:width .25s ease; }
+
+    /* Hide scrollbar utility */
+    .scrollbar-none { -ms-overflow-style:none; scrollbar-width:none; }
+    .scrollbar-none::-webkit-scrollbar { display:none; }
+
+    /* Week strip cards */
+    .week-day-card { min-width: 72px; transition: transform .2s cubic-bezier(.34,1.4,.64,1), box-shadow .2s ease; cursor: pointer; }
+    @media (min-width:640px) { .week-day-card { min-width: 0; } }
+    @media (hover:hover) { .week-day-card:hover { transform: translateY(-4px) scale(1.03); box-shadow: 0 10px 28px rgba(0,0,0,.5); } }
+
+    /* Task card action buttons — always visible on touch devices */
+    @media (hover:none) {
+      .task-card .card-actions { opacity: 1 !important; }
+    }
+
+    /* Card action button bounce */
+    .card-actions button { transition: color .15s ease, border-color .15s ease, transform .15s cubic-bezier(.34,1.56,.64,1); }
+    .card-actions button:active { transform: scale(0.82); }
+
+    /* Collapsible sections — smoother with slight spring */
+    .collapsible { overflow:hidden; transition:max-height .4s cubic-bezier(.4,0,.2,1), opacity .3s ease; max-height:2000px; opacity:1; }
+    .collapsible.collapsed { max-height:0; opacity:0; }
+
+    /* Panel fade-slide in when tab switches */
+    @keyframes panelIn { from{opacity:0;transform:translateY(7px)} to{opacity:1;transform:translateY(0)} }
+    .panel-enter { animation: panelIn .25s cubic-bezier(.34,1.1,.64,1) forwards; }
+
+    /* Tab pill — press scale + smooth active glow */
+    .chart-tab, .dash-tab { transition: all .18s ease, transform .1s cubic-bezier(.34,1.56,.64,1); }
+    .chart-tab:active, .dash-tab:active { transform: scale(0.92); }
+
+    /* Sort button press */
+    .sort-btn { transition: all .18s ease, transform .1s cubic-bezier(.34,1.56,.64,1); }
+    .sort-btn:active { transform: scale(0.92); }
+
+    /* FAB — idle ambient pulse */
+    @keyframes fabGlow {
+      0%,100% { box-shadow: 0 4px 20px rgba(124,111,255,.5); }
+      50%      { box-shadow: 0 4px 32px rgba(124,111,255,.8), 0 0 0 8px rgba(124,111,255,.1); }
+    }
+    #mobile-fab { animation: fabGlow 2.8s ease-in-out infinite; }
+
+    /* Bottom nav icon spring */
+    .mob-nav svg, .mob-nav span:first-child { transition: transform .15s cubic-bezier(.34,1.56,.64,1); display:block; }
+    .mob-nav:active svg, .mob-nav:active span:first-child { transform: scale(0.75); }
+
+    /* Focus / view / settings header buttons */
+    #focus-btn, #settings-btn, .view-btn { transition: all .2s ease, transform .12s cubic-bezier(.34,1.56,.64,1); }
+    #focus-btn:active, #settings-btn:active, .view-btn:active { transform: scale(0.9); }
+
+    /* Stat number pop when value changes */
+    @keyframes numPop { 0%{transform:scale(1)} 40%{transform:scale(1.18)} 100%{transform:scale(1)} }
+    .num-pop { animation: numPop .35s cubic-bezier(.34,1.56,.64,1); }
+
+    /* Stat card flash on update */
+    @keyframes cardFlash { 0%{background:rgba(124,111,255,0)} 35%{background:rgba(124,111,255,.07)} 100%{background:rgba(124,111,255,0)} }
+    .card-flash::before { content:''; position:absolute; inset:0; border-radius:inherit; animation:cardFlash .5s ease forwards; pointer-events:none; }
+
+    /* Task card stagger — already has slideIn, just extend it */
+    @keyframes slideIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+
+    /* Sidebar nav item press */
+    .nav-item { transition: all .18s ease, transform .1s cubic-bezier(.34,1.56,.64,1); }
+    .nav-item:active { transform: scale(0.97) translateX(2px); }
+
+    /* View toggle mobile bounce */
+    #view-toggle-mob svg { transition: transform .15s cubic-bezier(.34,1.56,.64,1); }
+    #view-toggle-mob:active svg { transform: scale(0.75); }
+  </style>
+</head>
+<body class="text-gray-100 font-sans h-screen overflow-hidden">
+
+<!-- ── Sidebar overlay (mobile) ───────────────────── -->
+<div id="sidebar-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-30 hidden lg:hidden"></div>
+
+<div class="flex h-screen">
+
+  <!-- ── Sidebar ─────────────────────────────────── -->
+  <aside id="sidebar"
+    class="fixed lg:static inset-y-0 left-0 z-40 w-64 lg:w-60 flex flex-col
+           bg-surface border-r border-border -translate-x-full lg:translate-x-0">
+
+    <!-- Logo + close -->
+    <div class="px-5 py-5 border-b border-border flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="text-brand text-xl font-black">✦</span>
+        <span class="text-white font-bold text-lg tracking-tight">Task Pro</span>
+      </div>
+      <button id="sidebar-close" class="lg:hidden text-gray-500 hover:text-white p-1.5 rounded-lg hover:bg-surface-2 transition-all"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+    </div>
+
+    <!-- Filters -->
+    <nav class="p-3 flex flex-col gap-0.5">
+      <button class="nav-item flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-surface-2 hover:text-white transition-all w-full text-left" data-filter="all">
+        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> All Tasks
+        <span class="nav-badge ml-auto text-[11px] px-2 py-0.5 rounded-full bg-surface-2 text-gray-500" id="badge-all">0</span>
+      </button>
+      <button class="nav-item flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-surface-2 hover:text-white transition-all w-full text-left" data-filter="todo">
+        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg> To Do
+        <span class="nav-badge ml-auto text-[11px] px-2 py-0.5 rounded-full bg-surface-2 text-gray-500" id="badge-todo">0</span>
+      </button>
+      <button class="nav-item flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-surface-2 hover:text-white transition-all w-full text-left" data-filter="inprogress">
+        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 7v5l3 3"/></svg> In Progress
+        <span class="nav-badge ml-auto text-[11px] px-2 py-0.5 rounded-full bg-surface-2 text-gray-500" id="badge-inprogress">0</span>
+      </button>
+      <button class="nav-item flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-surface-2 hover:text-white transition-all w-full text-left" data-filter="done">
+        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"/></svg> Done
+        <span class="nav-badge ml-auto text-[11px] px-2 py-0.5 rounded-full bg-surface-2 text-gray-500" id="badge-done">0</span>
+      </button>
+    </nav>
+
+    <div class="px-4 pt-3 pb-1 text-[10px] font-semibold tracking-widest uppercase text-gray-600">Priority</div>
+    <nav class="px-3 flex flex-col gap-0.5">
+      <button class="nav-item flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-surface-2 hover:text-white transition-all w-full text-left" data-filter="high">
+        <span class="w-2 h-2 rounded-full bg-rose-500 flex-shrink-0"></span> High
+      </button>
+      <button class="nav-item flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-surface-2 hover:text-white transition-all w-full text-left" data-filter="medium">
+        <span class="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0"></span> Medium
+      </button>
+      <button class="nav-item flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-surface-2 hover:text-white transition-all w-full text-left" data-filter="low">
+        <span class="w-2 h-2 rounded-full bg-teal-400 flex-shrink-0"></span> Low
+      </button>
+    </nav>
+
+    <!-- Progress ring -->
+    <!-- User profile pill -->
+    <div id="user-pill" class="mx-3 mb-2 mt-auto px-3 py-2.5 rounded-xl bg-surface-2 border border-border flex items-center gap-2.5 cursor-default select-none">
+      <div id="user-avatar" class="w-7 h-7 rounded-full bg-brand flex items-center justify-center text-xs font-bold text-white flex-shrink-0">?</div>
+      <div class="flex-1 min-w-0">
+        <p id="user-name" class="text-xs font-semibold text-white truncate">Loading…</p>
+        <p id="user-email" class="text-[10px] text-gray-500 truncate"></p>
+      </div>
+      <button id="logout-btn" title="Sign out" class="text-gray-600 hover:text-rose-400 transition-colors flex-shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+      </button>
+    </div>
+
+    <div class="px-5 pb-6 pt-4 border-t border-border">
+      <div class="flex items-center gap-4">
+        <div class="relative w-14 h-14 flex-shrink-0">
+          <svg class="w-14 h-14 -rotate-90" viewBox="0 0 64 64">
+            <circle cx="32" cy="32" r="26" fill="none" stroke="#2a2a3d" stroke-width="6"/>
+            <circle id="ring-circle" cx="32" cy="32" r="26" fill="none" stroke="#7c6fff" stroke-width="6"
+              stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="163.36" class="progress-ring"/>
+          </svg>
+          <span id="ring-pct" class="absolute inset-0 flex items-center justify-center text-xs font-bold text-white">0%</span>
+        </div>
+        <div>
+          <p class="text-xs text-gray-500">Overall Progress</p>
+          <p id="ring-label" class="text-xs text-gray-500 mt-0.5">0 / 0 done</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Main ────────────────────────────────────── -->
+  <main class="flex-1 flex flex-col overflow-hidden min-w-0">
+
+    <!-- Header -->
+    <header class="flex items-center gap-2 px-4 md:px-6 py-3.5 md:py-4 border-b border-border flex-shrink-0 flex-wrap md:flex-nowrap">
+
+      <!-- Left: Hamburger + Title -->
+      <div class="flex items-center gap-3 min-w-0 flex-1">
+        <button id="sidebar-toggle"
+          class="lg:hidden flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-lg bg-surface-2 border border-border text-gray-400 hover:text-white transition-all">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+          </svg>
+        </button>
+        <div class="flex items-baseline gap-2 min-w-0">
+          <h1 id="page-title" class="text-lg md:text-xl font-bold tracking-tight truncate">All Tasks</h1>
+          <span id="task-count" class="text-sm text-gray-500 flex-shrink-0">0 tasks</span>
+        </div>
+      </div>
+
+      <!-- Right: Search + View toggle + Add btn -->
+      <div class="flex items-center gap-2 w-full md:w-auto">
+        <!-- Search -->
+        <div id="search-bar" class="flex items-center gap-2 bg-surface-2 border border-border rounded-lg px-3 py-2 flex-1 md:flex-none">
+          <svg class="w-4 h-4 flex-shrink-0 text-gray-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
+          <input id="search-input" type="text" placeholder="Search…"
+            class="bg-transparent border-none outline-none text-sm text-gray-100 placeholder-gray-600 w-full md:w-40 lg:w-48"/>
+          <button id="search-clear" class="text-gray-600 hover:text-gray-400 hidden flex-shrink-0"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        </div>
+
+        <!-- View toggle -->
+        <div class="flex items-center bg-surface-2 border border-border rounded-lg p-1 gap-0.5 flex-shrink-0">
+          <button id="view-list"   class="view-btn flex items-center gap-1.5 px-2 md:px-2.5 py-1.5 rounded-md text-xs font-medium transition-all" title="List">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            <span class="hidden xs:inline">List</span>
+          </button>
+          <button id="view-kanban" class="view-btn flex items-center gap-1.5 px-2 md:px-2.5 py-1.5 rounded-md text-xs font-medium transition-all" title="Board">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="4" height="18" rx="1"/><rect x="10" y="3" width="4" height="12" rx="1"/><rect x="17" y="3" width="4" height="15" rx="1"/></svg>
+            <span class="hidden xs:inline">Board</span>
+          </button>
+        </div>
+
+        <!-- Focus mode toggle -->
+        <button id="focus-btn" title="Focus on tasks"
+          class="flex items-center gap-1.5 text-xs px-2 sm:px-3 py-2 rounded-lg bg-surface-2 border border-border text-gray-400 hover:text-white hover:border-gray-500 transition-all flex-shrink-0">
+          <span id="focus-icon"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></span>
+          <span class="hidden sm:inline" id="focus-label">Focus</span>
+        </button>
+
+        <!-- Settings button -->
+        <button id="settings-btn" title="Settings"
+          class="flex items-center justify-center w-9 h-9 rounded-lg bg-surface-2 border border-border text-gray-400 hover:text-white hover:border-gray-500 transition-all flex-shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+
+        <!-- Add task (desktop) -->
+        <button id="add-task-btn"
+          class="hidden md:flex ripple-btn items-center gap-1 bg-brand hover:bg-brand-light text-white font-semibold text-sm px-4 py-2 rounded-lg transition-all hover:-translate-y-0.5 shadow-lg shadow-brand/30 flex-shrink-0">
+          + <span class="hidden lg:inline">New Task</span><span class="lg:hidden">Add</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable area -->
+    <div class="flex-1 overflow-y-auto">
+
+      <!-- ── Dashboard ─────────────────────────── -->
+      <div class="px-4 md:px-6 pt-5 pb-2">
+
+        <!-- Section header -->
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-3">
+            <h2 class="text-xs font-semibold text-gray-500 uppercase tracking-widest">Dashboard</h2>
+            <div class="h-px w-12 bg-border"></div>
+          </div>
+          <button id="dashboard-toggle" class="text-xs text-gray-600 hover:text-gray-400 transition-all flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-surface-2">
+            <span id="dashboard-toggle-icon"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg></span>
+            <span id="dashboard-toggle-label">Collapse</span>
+          </button>
+        </div>
+
+        <!-- Dashboard body (collapsible) -->
+        <div id="dashboard-body" class="collapsible">
+
+        <!-- Dashboard tab selector -->
+        <div class="flex gap-2 overflow-x-auto scrollbar-none pb-1 mb-4">
+          <button class="dash-tab flex-shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border border-brand bg-brand/10 text-brand font-medium transition-all" data-dash="stats"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="6" width="4" height="15" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg> Stats</button>
+          <button class="dash-tab flex-shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border border-border bg-surface-2 text-gray-400 hover:text-white transition-all" data-dash="status"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg> Status</button>
+          <button class="dash-tab flex-shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border border-border bg-surface-2 text-gray-400 hover:text-white transition-all" data-dash="priority"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" stroke-linecap="round" stroke-linejoin="round"/><polyline points="16 7 22 7 22 13" stroke-linecap="round" stroke-linejoin="round"/></svg> Priority</button>
+          <button class="dash-tab flex-shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border border-border bg-surface-2 text-gray-400 hover:text-white transition-all" data-dash="completion"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg> Completion</button>
+        </div>
+
+        <!-- Stats panel -->
+        <div id="dash-panel-stats" class="dash-panel mb-4">
+          <div class="grid grid-cols-2 gap-3 md:gap-4">
+            <div class="bg-surface-2 border border-border rounded-xl p-3 md:p-4 relative overflow-hidden group hover:border-brand/50 transition-all">
+              <div class="absolute top-0 right-0 w-12 md:w-16 h-12 md:h-16 bg-brand/5 rounded-full -translate-y-3 translate-x-3 group-hover:bg-brand/10 transition-all"></div>
+              <p class="text-xs text-gray-500 mb-1">Total</p>
+              <p id="stat-total" class="text-2xl md:text-3xl font-black text-white">0</p>
+              <p class="text-xs text-gray-600 mt-1">tasks</p>
+            </div>
+            <div class="bg-surface-2 border border-border rounded-xl p-3 md:p-4 relative overflow-hidden group hover:border-sky-500/40 transition-all">
+              <div class="absolute top-0 right-0 w-12 md:w-16 h-12 md:h-16 bg-sky-500/5 rounded-full -translate-y-3 translate-x-3 group-hover:bg-sky-500/10 transition-all"></div>
+              <p class="text-xs text-gray-500 mb-1">In Progress</p>
+              <p id="stat-inprogress" class="text-2xl md:text-3xl font-black text-sky-400">0</p>
+              <p class="text-xs text-gray-600 mt-1">active</p>
+            </div>
+            <div class="bg-surface-2 border border-border rounded-xl p-3 md:p-4 relative overflow-hidden group hover:border-green-500/40 transition-all">
+              <div class="absolute top-0 right-0 w-12 md:w-16 h-12 md:h-16 bg-green-500/5 rounded-full -translate-y-3 translate-x-3 group-hover:bg-green-500/10 transition-all"></div>
+              <p class="text-xs text-gray-500 mb-1">Completed</p>
+              <p id="stat-done" class="text-2xl md:text-3xl font-black text-green-400">0</p>
+              <p class="text-xs text-gray-600 mt-1">tasks</p>
+            </div>
+            <div class="bg-surface-2 border border-border rounded-xl p-3 md:p-4 relative overflow-hidden group hover:border-rose-500/40 transition-all">
+              <div class="absolute top-0 right-0 w-12 md:w-16 h-12 md:h-16 bg-rose-500/5 rounded-full -translate-y-3 translate-x-3 group-hover:bg-rose-500/10 transition-all"></div>
+              <p class="text-xs text-gray-500 mb-1">Overdue</p>
+              <p id="stat-overdue" class="text-2xl md:text-3xl font-black text-rose-400">0</p>
+              <p class="text-xs text-gray-600 mt-1">tasks</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status Breakdown panel -->
+        <div id="dash-panel-status" class="dash-panel hidden bg-surface-2 border border-border rounded-xl p-4 md:p-5 mb-4">
+          <p class="text-sm font-semibold text-gray-300 mb-3 md:mb-4">Status Breakdown</p>
+          <div class="relative flex items-center justify-center h-44 sm:h-52">
+            <canvas id="donut-chart"></canvas>
+            <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span id="donut-center" class="text-3xl font-black text-white">0</span>
+              <span class="text-xs text-gray-500">total</span>
+            </div>
+          </div>
+          <div class="flex justify-center gap-5 mt-4 flex-wrap">
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-gray-500 flex-shrink-0"></span><span class="text-xs text-gray-500">To Do</span><span id="legend-todo" class="text-xs font-semibold text-gray-300 ml-1">0</span></div>
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-400 flex-shrink-0"></span><span class="text-xs text-gray-500">Active</span><span id="legend-inprogress" class="text-xs font-semibold text-sky-400 ml-1">0</span></div>
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-green-400 flex-shrink-0"></span><span class="text-xs text-gray-500">Done</span><span id="legend-done" class="text-xs font-semibold text-green-400 ml-1">0</span></div>
+          </div>
+        </div>
+
+        <!-- Priority Distribution panel -->
+        <div id="dash-panel-priority" class="dash-panel hidden bg-surface-2 border border-border rounded-xl p-4 md:p-5 mb-4">
+          <p class="text-sm font-semibold text-gray-300 mb-3 md:mb-4">Priority Distribution</p>
+          <div class="h-48 sm:h-56"><canvas id="bar-chart"></canvas></div>
+          <div class="flex justify-center gap-5 mt-3 flex-wrap">
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-gray-500 flex-shrink-0"></span><span class="text-xs text-gray-500">To Do</span></div>
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-400 flex-shrink-0"></span><span class="text-xs text-gray-500">In Progress</span></div>
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-green-400 flex-shrink-0"></span><span class="text-xs text-gray-500">Done</span></div>
+          </div>
+        </div>
+
+        <!-- Completion by Priority panel -->
+        <div id="dash-panel-completion" class="dash-panel hidden bg-surface-2 border border-border rounded-xl p-4 md:p-5 mb-4">
+          <p class="text-sm font-semibold text-gray-300 mb-4">Completion by Priority</p>
+          <div class="flex flex-col gap-4">
+            <div>
+              <div class="flex justify-between text-xs text-gray-500 mb-2">
+                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span>High</span>
+                <span id="pct-high" class="font-medium text-gray-300">0%</span>
+              </div>
+              <div class="h-2.5 rounded-full bg-surface-3 overflow-hidden">
+                <div id="bar-high" class="priority-bar h-full rounded-full bg-rose-500 w-0"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs text-gray-500 mb-2">
+                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Medium</span>
+                <span id="pct-medium" class="font-medium text-gray-300">0%</span>
+              </div>
+              <div class="h-2.5 rounded-full bg-surface-3 overflow-hidden">
+                <div id="bar-medium" class="priority-bar h-full rounded-full bg-amber-400 w-0"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs text-gray-500 mb-2">
+                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-teal-400"></span>Low</span>
+                <span id="pct-low" class="font-medium text-gray-300">0%</span>
+              </div>
+              <div class="h-2.5 rounded-full bg-surface-3 overflow-hidden">
+                <div id="bar-low" class="priority-bar h-full rounded-full bg-teal-400 w-0"></div>
+              </div>
+            </div>
+            <div class="pt-1 border-t border-border">
+              <div class="flex justify-between text-xs text-gray-400 mb-2">
+                <span class="font-medium">Overall</span>
+                <span id="pct-overall" class="font-semibold text-brand">0%</span>
+              </div>
+              <div class="h-3 rounded-full bg-surface-3 overflow-hidden">
+                <div id="bar-overall" class="priority-bar h-full rounded-full bg-gradient-to-r from-brand to-purple-400 w-0"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        </div><!-- end dashboard-body -->
+      </div>
+
+      <!-- ── Analytics ─────────────────────────────── -->
+      <div class="px-4 md:px-6 pb-2">
+
+        <!-- Section header -->
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-3">
+            <h2 class="text-xs font-semibold text-gray-500 uppercase tracking-widest">Analytics</h2>
+            <div class="h-px w-12 bg-border"></div>
+          </div>
+          <button id="analytics-toggle" class="text-xs text-gray-600 hover:text-gray-400 transition-all flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-surface-2">
+            <span id="analytics-toggle-icon"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg></span>
+            <span id="analytics-toggle-label">Collapse</span>
+          </button>
+        </div>
+
+        <div id="analytics-body" class="collapsible">
+
+        <!-- Chart selector tabs -->
+        <div class="flex gap-2 overflow-x-auto scrollbar-none pb-1 mb-4">
+          <button class="chart-tab flex-shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border border-brand bg-brand/10 text-brand font-medium transition-all" data-chart="timeline"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/></svg> Timeline</button>
+          <button class="chart-tab flex-shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border border-border bg-surface-2 text-gray-400 hover:text-white transition-all" data-chart="category"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/></svg> Category</button>
+          <button class="chart-tab flex-shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border border-border bg-surface-2 text-gray-400 hover:text-white transition-all" data-chart="activity"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke-linecap="round" stroke-linejoin="round"/></svg> Activity</button>
+          <button class="chart-tab flex-shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border border-border bg-surface-2 text-gray-400 hover:text-white transition-all" data-chart="workload"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M5.636 5.636A9 9 0 1118.364 18.364"/><path stroke-linecap="round" d="M12 12V8"/></svg> Workload</button>
+        </div>
+
+        <!-- Gantt Timeline panel -->
+        <div id="chart-panel-timeline" class="chart-panel bg-surface-2 border border-border rounded-xl p-4 md:p-5 mb-3 md:mb-4">
+          <div class="flex items-center justify-between mb-4">
+            <p class="text-sm font-semibold text-gray-300">Task Timeline</p>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-brand/10 text-brand">Due dates</span>
+          </div>
+          <div class="h-64 sm:h-80 md:h-96"><canvas id="gantt-chart"></canvas></div>
+        </div>
+
+        <!-- Category Breakdown panel -->
+        <div id="chart-panel-category" class="chart-panel hidden bg-surface-2 border border-border rounded-xl p-4 md:p-5 mb-3 md:mb-4">
+          <div class="flex items-center justify-between mb-4">
+            <p class="text-sm font-semibold text-gray-300">Category Breakdown</p>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-surface-3 text-gray-500" id="cat-count">0 categories</span>
+          </div>
+          <div class="h-56 sm:h-72"><canvas id="category-chart"></canvas></div>
+        </div>
+
+        <!-- 7-Day Activity panel -->
+        <div id="chart-panel-activity" class="chart-panel hidden bg-surface-2 border border-border rounded-xl p-4 md:p-5 mb-3 md:mb-4">
+          <div class="flex items-center justify-between mb-4">
+            <p class="text-sm font-semibold text-gray-300">7-Day Activity</p>
+            <div class="flex items-center gap-3 text-xs text-gray-500">
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-0.5 rounded bg-brand inline-block"></span>Created</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-0.5 rounded bg-green-400 inline-block"></span>Completed</span>
+            </div>
+          </div>
+          <div class="h-48 sm:h-56"><canvas id="trend-chart"></canvas></div>
+        </div>
+
+        <!-- Workload Gauge panel -->
+        <div id="chart-panel-workload" class="chart-panel hidden bg-surface-2 border border-border rounded-xl p-4 md:p-5 mb-3 md:mb-4 flex flex-col">
+          <p class="text-sm font-semibold text-gray-300 mb-4">Workload</p>
+          <div class="flex flex-col items-center justify-center gap-4 py-2">
+            <div class="relative w-40 h-24 overflow-hidden">
+              <svg viewBox="0 0 120 66" class="w-full">
+                <path d="M 10 60 A 50 50 0 0 1 110 60" fill="none" stroke="#252533" stroke-width="10" stroke-linecap="round"/>
+                <path id="gauge-arc" d="M 10 60 A 50 50 0 0 1 110 60" fill="none" stroke="#7c6fff" stroke-width="10"
+                  stroke-linecap="round" stroke-dasharray="157" stroke-dashoffset="157"
+                  style="transition:stroke-dashoffset .8s cubic-bezier(.4,0,.2,1), stroke .4s ease"/>
+                <line id="gauge-needle" x1="60" y1="60" x2="60" y2="18"
+                  stroke="#e8e8f0" stroke-width="2" stroke-linecap="round"
+                  style="transform-origin:60px 60px; transform:rotate(-90deg); transition:transform .8s cubic-bezier(.4,0,.2,1)"/>
+                <circle cx="60" cy="60" r="4" fill="#e8e8f0"/>
+              </svg>
+            </div>
+            <div class="text-center">
+              <p id="gauge-label" class="text-3xl font-black text-white">0%</p>
+              <p id="gauge-sub" class="text-xs text-gray-500 mt-0.5">capacity used</p>
+            </div>
+            <div class="grid grid-cols-2 gap-x-8 gap-y-2 text-xs text-gray-500">
+              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-gray-600"></span>Todo: <span id="gauge-todo" class="text-gray-300 ml-auto font-medium">0</span></div>
+              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-sky-400"></span>Active: <span id="gauge-active" class="text-gray-300 ml-auto font-medium">0</span></div>
+              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-rose-400"></span>Overdue: <span id="gauge-overdue" class="text-gray-300 ml-auto font-medium">0</span></div>
+              <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-green-400"></span>Done: <span id="gauge-done" class="text-gray-300 ml-auto font-medium">0</span></div>
+            </div>
+          </div>
+        </div>
+
+        </div><!-- end analytics-body -->
+      </div>
+
+      <!-- ── Tasks ─────────────────────────────────── -->
+      <div class="px-4 md:px-6 pb-24 md:pb-8">
+
+        <!-- Section header -->
+        <div class="flex items-center gap-3 mb-4">
+          <h2 class="text-xs font-semibold text-gray-500 uppercase tracking-widest">Tasks</h2>
+          <div class="h-px w-12 bg-border"></div>
+        </div>
+
+        <!-- Week Calendar View -->
+        <div class="mb-5">
+          <div class="flex items-center gap-3 mb-3">
+            <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-widest">This Week</h3>
+            <div class="h-px w-10 bg-border"></div>
+            <span id="week-range" class="text-xs text-gray-600"></span>
+          </div>
+          <div id="week-view" class="overflow-x-auto scrollbar-none -mx-4 md:mx-0 px-4 md:px-0"></div>
+        </div>
+
+        <!-- Active date filter pill -->
+        <div id="date-filter-pill" class="hidden flex items-center gap-2 mb-3">
+          <span class="text-xs text-gray-500">Showing tasks due:</span>
+          <span class="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-brand/15 text-brand border border-brand/30">
+            <span id="date-filter-label"></span>
+            <button onclick="clearDateFilter()" class="text-brand/60 hover:text-brand ml-0.5"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+          </span>
+        </div>
+
+        <!-- Sort Bar (scrollable on mobile) -->
+        <div id="sort-bar" class="flex items-center gap-2 mb-4 overflow-x-auto pb-1 scrollbar-none">
+          <span class="text-xs text-gray-600 mr-1 flex-shrink-0 hidden sm:inline">Sort:</span>
+          <button class="sort-btn flex-shrink-0 text-xs px-3 py-1.5 rounded-full border border-border text-gray-400 hover:text-white transition-all" data-sort="created"><span class="sm:hidden">Created</span><span class="hidden sm:inline">Date Created</span></button>
+          <button class="sort-btn flex-shrink-0 text-xs px-3 py-1.5 rounded-full border border-border text-gray-400 hover:text-white transition-all" data-sort="due"><span class="sm:hidden">Due</span><span class="hidden sm:inline">Due Date</span></button>
+          <button class="sort-btn flex-shrink-0 text-xs px-3 py-1.5 rounded-full border border-border text-gray-400 hover:text-white transition-all" data-sort="priority">Priority</button>
+          <button class="sort-btn flex-shrink-0 text-xs px-3 py-1.5 rounded-full border border-border text-gray-400 hover:text-white transition-all" data-sort="name">Name</button>
+          <span class="ml-auto flex-shrink-0 text-xs text-gray-700 hidden md:inline"><kbd>?</kbd> shortcuts</span>
+        </div>
+
+        <!-- List View -->
+        <div id="task-list" class="flex flex-col gap-2 md:gap-2.5">
+          <div id="empty-state" class="text-center py-16 text-gray-600">
+            <div class="mb-4 flex justify-center"><svg class="w-14 h-14 text-gray-700" fill="none" stroke="currentColor" stroke-width="1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg></div>
+            <p class="font-semibold text-gray-400 mb-1">No tasks yet</p>
+            <p class="text-sm">Tap + to add your first task</p>
+          </div>
+        </div>
+
+        <!-- Kanban Board: horizontal scroll on mobile, grid on desktop -->
+        <div id="kanban-board" class="hidden">
+          <div class="flex lg:grid lg:grid-cols-3 gap-4 overflow-x-auto pb-2 lg:overflow-visible">
+
+            <div class="kanban-col bg-surface-2 border border-border rounded-xl p-4 min-w-[280px] lg:min-w-0 flex-shrink-0 lg:flex-shrink" data-col="todo">
+              <div class="flex items-center gap-2 mb-4">
+                <span class="w-2 h-2 rounded-full bg-gray-500"></span>
+                <span class="text-sm font-semibold text-gray-300">To Do</span>
+                <span id="kcol-badge-todo" class="ml-auto text-[11px] px-2 py-0.5 rounded-full bg-surface-3 text-gray-500">0</span>
+              </div>
+              <div id="kcol-todo" class="flex flex-col gap-2 min-h-[80px]"></div>
+            </div>
+
+            <div class="kanban-col bg-surface-2 border border-border rounded-xl p-4 min-w-[280px] lg:min-w-0 flex-shrink-0 lg:flex-shrink" data-col="inprogress">
+              <div class="flex items-center gap-2 mb-4">
+                <span class="w-2 h-2 rounded-full bg-sky-400 pulse-dot"></span>
+                <span class="text-sm font-semibold text-gray-300">In Progress</span>
+                <span id="kcol-badge-inprogress" class="ml-auto text-[11px] px-2 py-0.5 rounded-full bg-sky-400/10 text-sky-400">0</span>
+              </div>
+              <div id="kcol-inprogress" class="flex flex-col gap-2 min-h-[80px]"></div>
+            </div>
+
+            <div class="kanban-col bg-surface-2 border border-border rounded-xl p-4 min-w-[280px] lg:min-w-0 flex-shrink-0 lg:flex-shrink" data-col="done">
+              <div class="flex items-center gap-2 mb-4">
+                <span class="w-2 h-2 rounded-full bg-green-400"></span>
+                <span class="text-sm font-semibold text-gray-300">Done</span>
+                <span id="kcol-badge-done" class="ml-auto text-[11px] px-2 py-0.5 rounded-full bg-green-400/10 text-green-400">0</span>
+              </div>
+              <div id="kcol-done" class="flex flex-col gap-2 min-h-[80px]"></div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div><!-- end scroll -->
+
+    <!-- Mobile bottom nav -->
+    <nav class="lg:hidden flex items-center justify-around border-t border-border bg-surface px-2 py-2 flex-shrink-0">
+      <button class="mob-nav flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-gray-500 hover:text-white transition-all" data-filter="all">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="text-[10px]">All</span>
+      </button>
+      <button class="mob-nav flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-gray-500 hover:text-white transition-all" data-filter="todo">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg><span class="text-[10px]">To Do</span>
+      </button>
+      <button class="mob-nav flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-gray-500 hover:text-white transition-all" data-filter="inprogress">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 7v5l3 3"/></svg><span class="text-[10px]">Active</span>
+      </button>
+      <!-- FAB placeholder space -->
+      <div class="w-12"></div>
+      <button class="mob-nav flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-gray-500 hover:text-white transition-all" data-filter="done">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"/></svg><span class="text-[10px]">Done</span>
+      </button>
+      <!-- View toggle (mobile bottom nav) -->
+      <button id="view-toggle-mob" class="flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-gray-500 hover:text-white transition-all">
+        <span id="view-toggle-icon"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="4" height="18" rx="1"/><rect x="10" y="3" width="4" height="12" rx="1"/><rect x="17" y="3" width="4" height="15" rx="1"/></svg></span><span class="text-[10px]" id="view-toggle-label">Board</span>
+      </button>
+    </nav>
+
+  </main>
+</div>
+
+<!-- Mobile FAB -->
+<button id="mobile-fab"
+  class="md:hidden fixed bottom-[68px] left-1/2 -translate-x-1/2 w-12 h-12 rounded-full bg-brand text-white text-2xl font-bold flex items-center justify-center z-20 ripple-btn">
+  +
+</button>
+
+<!-- ── Add/Edit Modal ──────────────────────────────── -->
+<div id="modal-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden items-end sm:items-center justify-center z-50 px-0 sm:px-3">
+  <div class="modal-enter bg-surface border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-md shadow-card flex flex-col" style="max-height:92vh">
+    <!-- Header -->
+    <div class="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-border flex-shrink-0">
+      <h2 id="modal-title" class="text-base font-bold">New Task</h2>
+      <button id="modal-close" class="text-gray-500 hover:text-white hover:bg-surface-2 p-1.5 rounded-lg transition-all"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+    </div>
+    <!-- Scrollable body -->
+    <div class="px-4 sm:px-6 py-3 sm:py-4 flex flex-col gap-3 overflow-y-auto flex-1">
+      <!-- Name -->
+      <div>
+        <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Task Name <span class="text-rose-400">*</span></label>
+        <input id="task-name" type="text" placeholder="Enter task name…"
+          class="w-full bg-surface-2 border border-border rounded-lg px-3 py-2 text-sm text-gray-100 placeholder-gray-600 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition-all"/>
+      </div>
+      <!-- Description -->
+      <div>
+        <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Description</label>
+        <textarea id="task-desc" rows="2" placeholder="Add a description…"
+          class="w-full bg-surface-2 border border-border rounded-lg px-3 py-2 text-sm text-gray-100 placeholder-gray-600 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 transition-all resize-none"></textarea>
+      </div>
+      <!-- Status + Priority (2-col always — short labels fit fine) -->
+      <div class="grid grid-cols-2 gap-2 sm:gap-3">
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Status</label>
+          <select id="task-status" class="w-full bg-surface-2 border border-border rounded-lg px-2 py-2 text-sm text-gray-100 outline-none focus:border-brand transition-all">
+            <option value="todo">To Do</option>
+            <option value="inprogress">In Progress</option>
+            <option value="done">Done</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Priority</label>
+          <select id="task-priority" class="w-full bg-surface-2 border border-border rounded-lg px-2 py-2 text-sm text-gray-100 outline-none focus:border-brand transition-all">
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+      </div>
+      <!-- Due Date + Category (2-col always) -->
+      <div class="grid grid-cols-2 gap-2 sm:gap-3">
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Due Date</label>
+          <input id="task-due" type="date"
+            class="w-full bg-surface-2 border border-border rounded-lg px-2 py-2 text-sm text-gray-100 outline-none focus:border-brand transition-all"/>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Category</label>
+          <input id="task-category" type="text" placeholder="Design, Dev…"
+            class="w-full bg-surface-2 border border-border rounded-lg px-2 py-2 text-sm text-gray-100 placeholder-gray-600 outline-none focus:border-brand transition-all"/>
+        </div>
+      </div>
+      <!-- Progress -->
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Progress</label>
+          <span id="task-progress-val" class="text-sm font-bold tabular-nums" style="color:#9ca3af">0%</span>
+        </div>
+        <div class="relative flex items-center" style="height:28px">
+          <div class="absolute inset-x-0 h-2.5 rounded-full overflow-hidden" style="background:rgba(255,255,255,0.06)">
+            <div id="task-progress-fill" class="h-full rounded-full" style="width:0%;background:transparent;transition:background .2s"></div>
+          </div>
+          <input id="task-progress" type="range" min="0" max="100" step="5" value="0"
+            class="task-prog-slider absolute inset-x-0 w-full"
+            oninput="updateProgSlider(this.value)"/>
+        </div>
+        <div class="flex justify-between text-[10px] mt-1" style="color:#374151">
+          <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+        </div>
+      </div>
+    </div>
+    <!-- Footer -->
+    <div class="flex justify-end gap-2 sm:gap-3 px-4 sm:px-6 py-3 sm:py-4 border-t border-border flex-shrink-0">
+      <button id="modal-cancel" class="flex-1 bg-surface-2 border border-border text-gray-300 text-sm font-medium px-4 py-2.5 rounded-lg hover:bg-surface-3 transition-all">Cancel</button>
+      <button id="modal-save"   class="flex-1 bg-brand hover:bg-brand-light text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition-all shadow-lg shadow-brand/30">Save Task</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Delete Modal ──────────────────────────────── -->
+<div id="delete-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden items-center justify-center z-50 px-3">
+  <div class="modal-enter bg-surface border border-border rounded-2xl w-full max-w-sm shadow-card">
+    <div class="flex items-center justify-between px-5 md:px-6 py-4 md:py-5 border-b border-border">
+      <h2 class="text-base font-bold">Delete Task</h2>
+      <button id="delete-close" class="text-gray-500 hover:text-white hover:bg-surface-2 p-1.5 rounded-lg transition-all"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+    </div>
+    <div class="px-5 md:px-6 py-4 md:py-5">
+      <p class="text-sm text-gray-300">Are you sure you want to delete "<strong id="delete-task-name" class="text-white"></strong>"?</p>
+      <p class="text-xs text-gray-600 mt-2">This action cannot be undone.</p>
+    </div>
+    <div class="flex justify-end gap-3 px-5 md:px-6 py-4 border-t border-border">
+      <button id="delete-cancel"  class="bg-surface-2 border border-border text-gray-300 text-sm font-medium px-4 py-2 rounded-lg hover:bg-surface-3 transition-all">Cancel</button>
+      <button id="delete-confirm" class="bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-lg transition-all">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Task Detail Modal ─────────────────────────────── -->
+<div id="detail-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden items-end sm:items-center justify-center z-50 px-0 sm:px-3">
+  <div class="modal-enter bg-surface border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-lg shadow-card max-h-[92vh] flex flex-col">
+    <!-- Header -->
+    <div class="flex items-start justify-between px-5 md:px-6 py-4 md:py-5 border-b border-border flex-shrink-0">
+      <h2 id="detail-name" class="text-base font-bold text-white pr-4 leading-snug"></h2>
+      <button id="detail-close" class="text-gray-500 hover:text-white hover:bg-surface-2 p-1.5 rounded-lg transition-all flex-shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+    </div>
+    <!-- Body -->
+    <div class="px-5 md:px-6 py-4 md:py-5 flex flex-col gap-5 overflow-y-auto">
+      <!-- Description -->
+      <p id="detail-desc" class="text-sm text-gray-400 leading-relaxed"></p>
+      <!-- Tags -->
+      <div class="flex flex-wrap gap-2">
+        <span id="detail-status" class="text-[11px] font-medium px-2.5 py-1 rounded-full"></span>
+        <span id="detail-priority" class="text-[11px] font-medium px-2.5 py-1 rounded-full"></span>
+      </div>
+      <!-- Meta grid -->
+      <div class="grid grid-cols-2 gap-3">
+        <div class="bg-surface-2 border border-border rounded-xl p-3">
+          <p class="text-[10px] text-gray-600 uppercase tracking-wider mb-1">Due Date</p>
+          <p id="detail-due" class="text-sm font-semibold text-gray-200"></p>
+        </div>
+        <div class="bg-surface-2 border border-border rounded-xl p-3">
+          <p class="text-[10px] text-gray-600 uppercase tracking-wider mb-1">Category</p>
+          <p id="detail-category" class="text-sm font-semibold text-brand"></p>
+        </div>
+        <div class="bg-surface-2 border border-border rounded-xl p-3 col-span-2">
+          <p class="text-[10px] text-gray-600 uppercase tracking-wider mb-1">Created</p>
+          <p id="detail-created" class="text-sm text-gray-400"></p>
+        </div>
+      </div>
+      <!-- Subtasks -->
+      <div class="bg-surface-2 border border-border rounded-xl p-4">
+        <!-- Header: title + ring progress -->
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Subtasks</p>
+            <span id="detail-sub-count" class="text-xs text-gray-500 font-medium"></span>
+          </div>
+          <!-- SVG ring: r=16, circumference≈100.53 -->
+          <svg width="38" height="38" viewBox="0 0 38 38" class="flex-shrink-0">
+            <circle cx="19" cy="19" r="14" fill="none" stroke="#1e1e2a" stroke-width="3"/>
+            <circle id="detail-sub-ring" cx="19" cy="19" r="14" fill="none" stroke="#7c6fff" stroke-width="3"
+              stroke-linecap="round" stroke-dasharray="87.96" stroke-dashoffset="87.96"
+              transform="rotate(-90 19 19)" style="transition:stroke-dashoffset .4s ease,stroke .4s ease"/>
+            <text id="detail-sub-ring-pct" x="19" y="19" text-anchor="middle" dominant-baseline="central"
+              style="font-size:7.5px;fill:#9ca3af;font-weight:700">0%</text>
+          </svg>
+        </div>
+        <!-- List: pending first, done section below -->
+        <div id="detail-sub-list" class="flex flex-col mb-3 max-h-52 overflow-y-auto pr-0.5"></div>
+        <!-- Add input -->
+        <div class="flex gap-2 mt-1">
+          <input id="detail-sub-input" type="text" placeholder="New subtask… (Enter to add)"
+            class="flex-1 border border-border rounded-lg px-3 py-2 text-xs text-gray-100 placeholder-gray-600 outline-none focus:border-brand transition-all min-w-0"
+            style="background:#12121a"/>
+          <button id="detail-sub-add"
+            class="text-xs px-3 py-2 bg-brand text-white rounded-lg hover:bg-brand-light transition-all flex-shrink-0 font-medium">+ Add</button>
+        </div>
+      </div>
+      <!-- Progress -->
+      <div class="bg-surface-2 border border-border rounded-xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Progress</p>
+          <p id="detail-prog-pct" class="text-2xl font-black tabular-nums" style="color:#9ca3af">0%</p>
+        </div>
+        <!-- Single layered bar + slider (one visual element) -->
+        <div class="relative flex items-center" style="height:32px">
+          <div class="absolute inset-x-0 h-3 rounded-full overflow-hidden" style="background:rgba(255,255,255,0.06)">
+            <div id="detail-prog-slider-fill" class="h-full rounded-full" style="width:0%;background:transparent;transition:background .15s"></div>
+          </div>
+          <input id="detail-prog-slider" type="range" min="0" max="100" step="5" value="0"
+            class="task-prog-slider absolute inset-x-0 w-full"/>
+        </div>
+        <div class="flex justify-between text-[10px] mt-1.5" style="color:#374151">
+          <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+        </div>
+      </div>
+    </div>
+    <!-- Footer -->
+    <div class="flex items-center justify-between gap-2 px-5 md:px-6 py-4 border-t border-border flex-shrink-0 flex-wrap gap-y-2">
+      <div class="flex gap-2">
+        <button id="detail-delete-btn" class="bg-rose-600/10 border border-rose-500/30 text-rose-400 text-sm font-medium px-3 py-2 rounded-lg hover:bg-rose-600/20 transition-all">Delete</button>
+        <button id="detail-notify-btn" class="flex items-center gap-1.5 bg-surface-2 border border-border text-gray-400 text-sm font-medium px-3 py-2 rounded-lg hover:text-white hover:border-gray-500 transition-all" title="Send browser notification reminder">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg><span class="hidden sm:inline">Remind</span>
+        </button>
+      </div>
+      <button id="detail-edit-btn" class="bg-brand hover:bg-brand-light text-white text-sm font-semibold px-5 py-2 rounded-lg transition-all shadow-lg shadow-brand/30">Edit Task</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+<!-- Confetti canvas -->
+<canvas id="confetti-canvas"></canvas>
+
+<!-- Shortcuts modal -->
+<div id="shortcuts-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden items-center justify-center z-50 px-3">
+  <div class="modal-enter bg-surface border border-border rounded-2xl w-full max-w-sm shadow-card mx-4">
+    <div class="flex items-center justify-between px-6 py-5 border-b border-border">
+      <h2 class="text-base font-bold">Keyboard Shortcuts</h2>
+      <button id="shortcuts-close" class="text-gray-500 hover:text-white hover:bg-surface-2 p-1.5 rounded-lg transition-all"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+    </div>
+    <div class="px-6 py-5 flex flex-col gap-3">
+      <div class="flex justify-between items-center text-sm"><span class="text-gray-400">New task</span><div class="flex gap-1"><kbd>⌘</kbd><kbd>K</kbd></div></div>
+      <div class="flex justify-between items-center text-sm"><span class="text-gray-400">Close modal</span><kbd>Esc</kbd></div>
+      <div class="flex justify-between items-center text-sm"><span class="text-gray-400">Toggle board view</span><kbd>B</kbd></div>
+      <div class="flex justify-between items-center text-sm"><span class="text-gray-400">Focus search</span><div class="flex gap-1"><kbd>⌘</kbd><kbd>/</kbd></div></div>
+      <div class="flex justify-between items-center text-sm"><span class="text-gray-400">Show shortcuts</span><kbd>?</kbd></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<script src="app.js"></script>
+<script>
+  // Collapsible section toggles
+  function initToggle(bodyId, iconId, labelId, btnId) {
+    const body = document.getElementById(bodyId);
+    const icon = document.getElementById(iconId);
+    const label = document.getElementById(labelId);
+    const chevDown = '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>';
+    const chevUp   = '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>';
+    document.getElementById(btnId).addEventListener('click', () => {
+      const collapsed = body.classList.toggle('collapsed');
+      icon.innerHTML  = collapsed ? chevDown : chevUp;
+      label.textContent = collapsed ? 'Expand' : 'Collapse';
+    });
+  }
+  initToggle('dashboard-body', 'dashboard-toggle-icon', 'dashboard-toggle-label', 'dashboard-toggle');
+  initToggle('analytics-body', 'analytics-toggle-icon', 'analytics-toggle-label', 'analytics-toggle');
+
+  // Clear date filter (called from the pill ✕ button)
+  window.clearDateFilter = function() {
+    if (typeof currentDateFilter !== 'undefined') {
+      currentDateFilter = '';
+    }
+    document.getElementById('date-filter-pill').classList.add('hidden');
+    if (typeof renderWeekView === 'function') renderWeekView();
+    if (typeof render === 'function') render();
+  };
+
+  // Focus mode — collapse/expand both sections at once
+  let focusMode = false;
+  document.getElementById('focus-btn').addEventListener('click', () => {
+    focusMode = !focusMode;
+    ['dashboard-body','analytics-body'].forEach(id => {
+      const el = document.getElementById(id);
+      el.classList.toggle('collapsed', focusMode);
+    });
+    const _chevDown = '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>';
+    const _chevUp   = '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>';
+    ['dashboard-toggle-icon','analytics-toggle-icon'].forEach(id => {
+      document.getElementById(id).innerHTML = focusMode ? _chevDown : _chevUp;
+    });
+    ['dashboard-toggle-label','analytics-toggle-label'].forEach(id => {
+      document.getElementById(id).textContent = focusMode ? 'Expand' : 'Collapse';
+    });
+    document.getElementById('focus-icon').innerHTML  = focusMode ? '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 3h6m0 0v6m0-6l-7 7M9 21H3m0 0v-6m0 6l7-7"/></svg>' : '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>';
+    document.getElementById('focus-label').textContent = focusMode ? 'Show All' : 'Focus';
+    document.getElementById('focus-btn').classList.toggle('text-brand', focusMode);
+    document.getElementById('focus-btn').classList.toggle('border-brand/40', focusMode);
+  });
+
+  // Settings button
+  document.getElementById('settings-btn').addEventListener('click', openSettings);
+
+  // Chart tab selector
+  document.querySelectorAll('.chart-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const chartId = btn.dataset.chart;
+      document.querySelectorAll('.chart-tab').forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('border-brand', active);
+        b.classList.toggle('bg-brand/10', active);
+        b.classList.toggle('text-brand', active);
+        b.classList.toggle('font-medium', active);
+        b.classList.toggle('border-border', !active);
+        b.classList.toggle('bg-surface-2', !active);
+        b.classList.toggle('text-gray-400', !active);
+      });
+      document.querySelectorAll('.chart-panel').forEach(panel => {
+        const show = panel.id === `chart-panel-${chartId}`;
+        panel.classList.toggle('hidden', !show);
+        if (show) { panel.classList.remove('panel-enter'); void panel.offsetWidth; panel.classList.add('panel-enter'); }
+      });
+      // Resize charts so they fill newly visible canvas
+      if (window.Chart) {
+        setTimeout(() => Object.values(Chart.instances).forEach(c => c.resize()), 50);
+      }
+    });
+  });
+
+  // Dashboard tab selector
+  document.querySelectorAll('.dash-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const dashId = btn.dataset.dash;
+      document.querySelectorAll('.dash-tab').forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('border-brand', active);
+        b.classList.toggle('bg-brand/10', active);
+        b.classList.toggle('text-brand', active);
+        b.classList.toggle('font-medium', active);
+        b.classList.toggle('border-border', !active);
+        b.classList.toggle('bg-surface-2', !active);
+        b.classList.toggle('text-gray-400', !active);
+      });
+      document.querySelectorAll('.dash-panel').forEach(panel => {
+        const show = panel.id === `dash-panel-${dashId}`;
+        panel.classList.toggle('hidden', !show);
+        if (show) { panel.classList.remove('panel-enter'); void panel.offsetWidth; panel.classList.add('panel-enter'); }
+      });
+      if (window.Chart) {
+        setTimeout(() => Object.values(Chart.instances).forEach(c => c.resize()), 50);
+      }
+    });
+  });
+
+  // Default: start in focus mode
+  focusMode = true;
+  ['dashboard-body','analytics-body'].forEach(id => {
+    document.getElementById(id).classList.add('collapsed');
+  });
+  ['dashboard-toggle-icon','analytics-toggle-icon'].forEach(id => {
+    document.getElementById(id).innerHTML = '<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>';
+  });
+  ['dashboard-toggle-label','analytics-toggle-label'].forEach(id => {
+    document.getElementById(id).textContent = 'Expand';
+  });
+  document.getElementById('focus-icon').innerHTML  = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 3h6m0 0v6m0-6l-7 7M9 21H3m0 0v-6m0 6l7-7"/></svg>';
+  document.getElementById('focus-label').textContent = 'Show All';
+  document.getElementById('focus-btn').classList.add('text-brand', 'border-brand/40');
+</script>
+
+<!-- ── Settings Modal ────────────────────────────── -->
+<div id="settings-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden items-end sm:items-center justify-center z-50 px-0 sm:px-3">
+  <div class="modal-enter bg-surface border border-border rounded-t-2xl sm:rounded-2xl w-full max-w-md shadow-card flex flex-col" style="max-height:90vh">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+      <div class="flex items-center gap-2.5">
+        <svg class="w-4 h-4 text-brand" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/>
+        </svg>
+        <h2 class="text-base font-bold text-white">Settings</h2>
+      </div>
+      <button onclick="closeSettings()" class="text-gray-500 hover:text-white w-7 h-7 flex items-center justify-center rounded-lg hover:bg-surface-2 transition-all"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+    </div>
+
+    <!-- Body -->
+    <div class="px-4 sm:px-5 py-4 sm:py-5 flex flex-col gap-4 sm:gap-5 overflow-y-auto flex-1">
+
+      <!-- Email Notifications section -->
+      <div>
+        <div class="flex items-center gap-2 mb-3">
+          <svg class="w-4 h-4 text-brand" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+          <h3 class="text-sm font-semibold text-white">Email Notifications</h3>
+        </div>
+        <p class="text-xs text-gray-500 mb-3">Enter your email to receive task reminders when you click the 🔔 button on a task. Requires the backend server with a Resend API key.</p>
+        <label class="block text-xs font-medium text-gray-400 mb-1.5">Your Email</label>
+        <input id="settings-email" type="email" placeholder="you@example.com"
+          class="w-full bg-surface-2 border border-border rounded-xl px-3 py-2.5 text-sm text-gray-100 placeholder-gray-600 outline-none focus:border-brand/60 focus:ring-1 focus:ring-brand/20 transition-all"/>
+        <p class="text-[11px] text-gray-600 mt-1.5">Your email is stored locally in your browser only.</p>
+      </div>
+
+      <!-- Server status indicator -->
+      <div class="bg-surface-2 border border-border rounded-xl px-4 py-3 flex items-center gap-3">
+        <span id="settings-server-dot" class="w-2 h-2 rounded-full bg-green-400 flex-shrink-0 pulse-dot"></span>
+        <div>
+          <p class="text-xs font-medium text-gray-300" id="settings-server-label">Checking server…</p>
+          <p class="text-[11px] text-gray-600 mt-0.5">Data is saved in the server database</p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Footer -->
+    <div class="px-4 sm:px-5 py-3 sm:py-4 border-t border-border flex gap-2 sm:gap-3 flex-shrink-0">
+      <button onclick="closeSettings()" class="flex-1 px-4 py-2.5 rounded-xl border border-border text-sm text-gray-400 hover:text-white hover:border-gray-500 transition-all">Cancel</button>
+      <button onclick="saveSettings()" class="flex-1 px-5 py-2.5 rounded-xl bg-brand hover:bg-brand-light text-white font-semibold text-sm transition-all shadow-lg shadow-brand/25">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Update server status in settings modal when opened
+  document.getElementById('settings-btn').addEventListener('click', () => {
+    const dot   = document.getElementById('settings-server-dot');
+    const label = document.getElementById('settings-server-label');
+    if (typeof serverAvailable !== 'undefined' && !serverAvailable) {
+      dot.className   = 'w-2 h-2 rounded-full bg-amber-400 flex-shrink-0';
+      label.textContent = 'Offline mode — data saved in browser';
+      document.querySelector('#settings-modal [class*="mt-0.5"]').textContent = 'Tasks stored locally in your browser';
+    } else {
+      dot.className   = 'w-2 h-2 rounded-full bg-green-400 flex-shrink-0 pulse-dot';
+      label.textContent = 'Server connected';
+    }
+  });
+  // Close on overlay click
+  document.getElementById('settings-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeSettings();
+  });
+</script>
+
+<!-- ── Auth overlay ─────────────────────────────────────────── -->
+<div id="auth-overlay"
+  class="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+  style="background:rgba(10,10,18,0.97);backdrop-filter:blur(12px)">
+
+  <div class="w-full max-w-sm" style="animation:modalUp .28s cubic-bezier(.34,1.1,.64,1)">
+
+    <!-- Logo -->
+    <div class="text-center mb-8">
+      <span class="text-4xl font-black text-brand">✦</span>
+      <h1 class="text-2xl font-bold text-white mt-2">Task Pro</h1>
+      <p class="text-sm text-gray-500 mt-1">Manage your tasks, your way.</p>
+    </div>
+
+    <!-- Tab switcher -->
+    <div class="flex bg-surface-2 border border-border rounded-xl p-1 mb-6 gap-1">
+      <button id="auth-tab-login"    class="auth-tab flex-1 py-2 rounded-lg text-sm font-semibold transition-all bg-surface-3 text-white">Sign In</button>
+      <button id="auth-tab-register" class="auth-tab flex-1 py-2 rounded-lg text-sm font-semibold transition-all text-gray-500 hover:text-gray-300">Create Account</button>
+    </div>
+
+    <!-- Card -->
+    <div class="bg-surface-2 border border-border rounded-2xl p-6 shadow-[0_24px_64px_rgba(0,0,0,.7)]">
+
+      <!-- Error message -->
+      <div id="auth-error" class="hidden mb-4 px-3 py-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-sm"></div>
+
+      <!-- Login form -->
+      <form id="auth-form-login" class="flex flex-col gap-4" autocomplete="on">
+        <div>
+          <label class="block text-xs font-medium text-gray-400 mb-1.5">Username or Email</label>
+          <input id="login-username" type="text" autocomplete="username" placeholder="you@example.com"
+            class="w-full bg-surface-3 border border-border rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-600 outline-none focus:border-brand/60 focus:ring-1 focus:ring-brand/20 transition-all"/>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-400 mb-1.5">Password</label>
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••"
+            class="w-full bg-surface-3 border border-border rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-600 outline-none focus:border-brand/60 focus:ring-1 focus:ring-brand/20 transition-all"/>
+        </div>
+        <button type="submit"
+          class="w-full bg-brand hover:bg-brand-light text-white font-semibold py-2.5 rounded-xl transition-all hover:-translate-y-0.5 shadow-lg shadow-brand/30 mt-1">
+          Sign In
+        </button>
+      </form>
+
+      <!-- Register form -->
+      <form id="auth-form-register" class="flex flex-col gap-4 hidden" autocomplete="on">
+        <div>
+          <label class="block text-xs font-medium text-gray-400 mb-1.5">Username</label>
+          <input id="reg-username" type="text" autocomplete="username" placeholder="yourname"
+            class="w-full bg-surface-3 border border-border rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-600 outline-none focus:border-brand/60 focus:ring-1 focus:ring-brand/20 transition-all"/>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-400 mb-1.5">Email</label>
+          <input id="reg-email" type="email" autocomplete="email" placeholder="you@example.com"
+            class="w-full bg-surface-3 border border-border rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-600 outline-none focus:border-brand/60 focus:ring-1 focus:ring-brand/20 transition-all"/>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-400 mb-1.5">Password <span class="text-gray-600 font-normal">(min 6 chars)</span></label>
+          <input id="reg-password" type="password" autocomplete="new-password" placeholder="••••••••"
+            class="w-full bg-surface-3 border border-border rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-600 outline-none focus:border-brand/60 focus:ring-1 focus:ring-brand/20 transition-all"/>
+        </div>
+        <button type="submit"
+          class="w-full bg-brand hover:bg-brand-light text-white font-semibold py-2.5 rounded-xl transition-all hover:-translate-y-0.5 shadow-lg shadow-brand/30 mt-1">
+          Create Account
+        </button>
+      </form>
+
+    </div>
+
+    <p class="text-center text-xs text-gray-600 mt-5">Your data stays private — each account is fully isolated.</p>
+  </div>
+</div>
+
+<style>
+  .auth-tab.active { background:#252533; color:#fff; }
+  #auth-overlay { display:none!important; }
+  #auth-overlay.visible { display:flex!important; }
+</style>
+
+<script>
+// ── Auth overlay logic ──────────────────────────────────────
+(function() {
+  const overlay   = document.getElementById('auth-overlay');
+  const tabLogin  = document.getElementById('auth-tab-login');
+  const tabReg    = document.getElementById('auth-tab-register');
+  const formLogin = document.getElementById('auth-form-login');
+  const formReg   = document.getElementById('auth-form-register');
+  const errBox    = document.getElementById('auth-error');
+
+  function showTab(tab) {
+    if (tab === 'login') {
+      tabLogin.classList.add('active'); tabReg.classList.remove('active');
+      formLogin.classList.remove('hidden'); formReg.classList.add('hidden');
+    } else {
+      tabReg.classList.add('active'); tabLogin.classList.remove('active');
+      formReg.classList.remove('hidden'); formLogin.classList.add('hidden');
+    }
+    errBox.classList.add('hidden');
+  }
+  tabLogin.addEventListener('click', () => showTab('login'));
+  tabReg.addEventListener('click',   () => showTab('register'));
+  showTab('login');
+
+  function showError(msg) {
+    errBox.textContent = msg;
+    errBox.classList.remove('hidden');
+  }
+
+  async function doAuth(url, body) {
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      if (!r.ok) { showError(data.error || 'Something went wrong'); return; }
+      localStorage.setItem('taskpro_token', data.token);
+      localStorage.setItem('taskpro_user',  JSON.stringify(data.user));
+      overlay.classList.remove('visible');
+      // Notify app.js that auth is done
+      window.dispatchEvent(new CustomEvent('taskpro:authed', { detail: data.user }));
+    } catch (e) { showError('Could not reach server. Make sure it is running.'); }
+  }
+
+  formLogin.addEventListener('submit', e => {
+    e.preventDefault();
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    if (!username || !password) { showError('Please fill in all fields'); return; }
+    doAuth('/api/auth/login', { username, password });
+  });
+
+  formReg.addEventListener('submit', e => {
+    e.preventDefault();
+    const username = document.getElementById('reg-username').value.trim();
+    const email    = document.getElementById('reg-email').value.trim();
+    const password = document.getElementById('reg-password').value;
+    if (!username || !email || !password) { showError('Please fill in all fields'); return; }
+    doAuth('/api/auth/register', { username, email, password });
+  });
+
+  // Expose globally so app.js can call it
+  window.showAuthOverlay = () => overlay.classList.add('visible');
+  window.hideAuthOverlay = () => overlay.classList.remove('visible');
+})();
+
+// Logout button
+document.getElementById('logout-btn').addEventListener('click', () => {
+  localStorage.removeItem('taskpro_token');
+  localStorage.removeItem('taskpro_user');
+  window.showAuthOverlay();
+});
+</script>
+</body>
+</html>
